@@ -334,14 +334,26 @@ Bun.serve({
             logTransformedRequest(json);
             const chatId = `chatcmpl-cmax-${++responseCounter}`;
             try {
-                const bridgeResult = await handleClaudeMaxRequest(json, chatId);
-                addRequestLog({
-                    id: getNextRequestId(), timestamp: startTime, model: targetModel,
-                    promptTokens: bridgeResult.usage.promptTokens,
-                    completionTokens: bridgeResult.usage.completionTokens,
-                    totalTokens: bridgeResult.usage.totalTokens,
-                    status: bridgeResult.response.status, duration: Date.now() - startTime, stream: !!json.stream,
+                const isStream = !!json.stream;
+                const bridgeResult = await handleClaudeMaxRequest(json, chatId, (usage) => {
+                    // Fires only when a successful stream finishes — logs the real streamed token counts.
+                    addRequestLog({
+                        id: getNextRequestId(), timestamp: startTime, model: targetModel,
+                        promptTokens: usage.promptTokens, completionTokens: usage.completionTokens, totalTokens: usage.totalTokens,
+                        status: 200, duration: Date.now() - startTime, stream: true,
+                    });
                 });
+                // Log here for everything except a successful stream (that one logs via the callback above).
+                const successfulStream = isStream && bridgeResult.response.status === 200;
+                if (!successfulStream) {
+                    addRequestLog({
+                        id: getNextRequestId(), timestamp: startTime, model: targetModel,
+                        promptTokens: bridgeResult.usage.promptTokens,
+                        completionTokens: bridgeResult.usage.completionTokens,
+                        totalTokens: bridgeResult.usage.totalTokens,
+                        status: bridgeResult.response.status, duration: Date.now() - startTime, stream: isStream,
+                    });
+                }
                 return bridgeResult.response;
             } catch (e: any) {
                 console.error(`❌ Claude-Max bridge failed for ${targetModel}:`, e?.message || e);

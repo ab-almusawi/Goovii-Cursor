@@ -48,7 +48,7 @@ export function anthropicSyncToOpenAI(data: any, model: string, chatId: string, 
     return new Response(JSON.stringify(result), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
 
-export function anthropicStreamToOpenAI(response: Response, model: string, chatId: string, corsHeaders: any, toolNameMap?: Map<string, string>): Response {
+export function anthropicStreamToOpenAI(response: Response, model: string, chatId: string, corsHeaders: any, toolNameMap?: Map<string, string>, onUsage?: (u: { promptTokens: number; completionTokens: number; totalTokens: number }) => void): Response {
     if (!response.body) {
         return new Response(JSON.stringify({ error: 'No response body' }), { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
@@ -123,6 +123,7 @@ export function anthropicStreamToOpenAI(response: Response, model: string, chatI
                         controller.enqueue(encoder.encode(chunk(withRole({}), finishReason)));
                         const usageChunk = { id: chatId, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens } };
                         controller.enqueue(encoder.encode(`data: ${JSON.stringify(usageChunk)}\n\n`));
+                        try { onUsage?.({ promptTokens, completionTokens, totalTokens: promptTokens + completionTokens }); } catch {}
                         controller.enqueue(encoder.encode('data: [DONE]\n\n'));
                         controller.close();
                         return;
@@ -136,6 +137,7 @@ export function anthropicStreamToOpenAI(response: Response, model: string, chatI
                 console.error('❌ Anthropic stream conversion error:', err?.message || err);
                 try {
                     controller.enqueue(encoder.encode(chunk({ content: '\n[stream error]' }, 'stop')));
+                    try { onUsage?.({ promptTokens, completionTokens, totalTokens: promptTokens + completionTokens }); } catch {}
                     controller.enqueue(encoder.encode('data: [DONE]\n\n'));
                     controller.close();
                 } catch {}

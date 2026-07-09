@@ -155,4 +155,21 @@ describe('anthropicStreamToOpenAI', () => {
     expect(argsFor(0)).toBe('{"p":"a"}');
     expect(argsFor(1)).toBe('{"p":"b"}');
   });
+
+  it('calls onUsage once with the final token counts after the stream completes', async () => {
+    const upstream = sse([
+      { type: 'message_start', message: { usage: { input_tokens: 11, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } },
+      { type: 'message_stop' },
+    ]);
+    const calls: any[] = [];
+    const onUsage = (u: any) => calls.push(u);
+    const resp = anthropicStreamToOpenAI(upstream, 'm', 'id', CORS, undefined, onUsage);
+    await resp.text();
+    expect(calls.length).toBe(1);
+    expect(calls[0]).toEqual({ promptTokens: 11, completionTokens: 4, totalTokens: 15 });
+  });
 });

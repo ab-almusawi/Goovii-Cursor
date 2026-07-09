@@ -21,7 +21,7 @@ function errorResponse(message: string, status: number): BridgeResult {
     };
 }
 
-export async function handleClaudeMaxRequest(json: any, chatId: string): Promise<BridgeResult> {
+export async function handleClaudeMaxRequest(json: any, chatId: string, onStreamUsage?: (u: { promptTokens: number; completionTokens: number; totalTokens: number }) => void): Promise<BridgeResult> {
     if (isHaikuModel(json.model || '')) {
         return errorResponse('Haiku is not available through the Claude Max/OAuth path — Anthropic restricts subscription tokens to Sonnet and Opus. Use a Sonnet or Opus model.', 400);
     }
@@ -58,8 +58,8 @@ export async function handleClaudeMaxRequest(json: any, chatId: string): Promise
 
         if (json.stream && response.body) {
             return {
-                response: anthropicStreamToOpenAI(response, json.model, chatId, CORS, toolNameMap),
-                usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, // streamed usage is embedded in the SSE
+                response: anthropicStreamToOpenAI(response, json.model, chatId, CORS, toolNameMap, onStreamUsage),
+                usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, // streamed usage reported via onStreamUsage
             };
         }
 
