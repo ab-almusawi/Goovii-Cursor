@@ -251,6 +251,10 @@ Bun.serve({
 
     // ── Dashboard API: model list (bypasses API key auth) ──────────────
     if (url.pathname === "/api/models" && req.method === "GET") {
+        if (isClaudeMaxMode()) {
+            const data = { object: 'list', data: CLAUDE_MAX_CATALOG.map(m => ({ id: PREFIX + m.id, object: 'model', display_name: PREFIX + m.display_name, owned_by: 'anthropic' })) };
+            return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+        }
         try {
             const modelsUrl = new URL('/v1/models', TARGET_URL);
             const response = await fetch(modelsUrl.toString(), {
