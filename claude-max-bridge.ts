@@ -35,35 +35,42 @@ export async function handleClaudeMaxRequest(json: any, chatId: string): Promise
 
     const doFetch = (tok: string) => fetch(ANTHROPIC_URL, { method: 'POST', headers: getClaudeMaxAuthHeaders(tok), body });
 
-    let response = await doFetch(token);
+    // Wrap the whole upstream exchange so a network/TLS failure or a malformed 200 body
+    // (response.json() throwing) returns a clear proxy_error Response rather than escaping
+    // handleClaudeMaxRequest as an unhandled rejection.
+    try {
+        let response = await doFetch(token);
 
-    // One-shot refresh + retry on 401.
-    if (response.status === 401) {
-        try {
-            const fresh = await forceRefreshClaudeMaxToken();
-            response = await doFetch(fresh);
-        } catch (e: any) {
-            return errorResponse(`Auth failed and refresh failed (run \`claude\` to re-login): ${e?.message || e}`, 401);
+        // One-shot refresh + retry on 401.
+        if (response.status === 401) {
+            try {
+                const fresh = await forceRefreshClaudeMaxToken();
+                response = await doFetch(fresh);
+            } catch (e: any) {
+                return errorResponse(`Auth failed and refresh failed (run \`claude\` to re-login): ${e?.message || e}`, 401);
+            }
         }
-    }
 
-    if (!response.ok) {
-        const text = await response.text();
-        return errorResponse(`Anthropic upstream error (${response.status}): ${text.slice(0, 400)}`, response.status);
-    }
+        if (!response.ok) {
+            const text = await response.text();
+            return errorResponse(`Anthropic upstream error (${response.status}): ${text.slice(0, 400)}`, response.status);
+        }
 
-    if (json.stream && response.body) {
-        return {
-            response: anthropicStreamToOpenAI(response, json.model, chatId, CORS, toolNameMap),
-            usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, // streamed usage is embedded in the SSE
+        if (json.stream && response.body) {
+            return {
+                response: anthropicStreamToOpenAI(response, json.model, chatId, CORS, toolNameMap),
+                usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 }, // streamed usage is embedded in the SSE
+            };
+        }
+
+        const data = await response.json() as any;
+        const usage = {
+            promptTokens: data.usage?.input_tokens || 0,
+            completionTokens: data.usage?.output_tokens || 0,
+            totalTokens: (data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0),
         };
+        return { response: anthropicSyncToOpenAI(data, json.model, chatId, CORS, toolNameMap), usage };
+    } catch (e: any) {
+        return errorResponse(`Claude-Max upstream request failed: ${e?.message || e}`, 502);
     }
-
-    const data = await response.json() as any;
-    const usage = {
-        promptTokens: data.usage?.input_tokens || 0,
-        completionTokens: data.usage?.output_tokens || 0,
-        totalTokens: (data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0),
-    };
-    return { response: anthropicSyncToOpenAI(data, json.model, chatId, CORS, toolNameMap), usage };
 }
