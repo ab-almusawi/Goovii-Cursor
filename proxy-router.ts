@@ -485,6 +485,12 @@ Bun.serve({
         });
       }
 
+      // Claude-Max mode has no copilot-api upstream, so don't forward stray/unmatched
+      // requests (e.g. favicon.ico) to :4141 — that just yields ConnectionRefused noise.
+      if (isClaudeMaxMode()) {
+        return new Response("Not Found", { status: 404, headers: { "Access-Control-Allow-Origin": "*" } });
+      }
+
       const headers = new Headers(req.headers);
       headers.set("host", targetUrl.host);
       headers.set("authorization", getUpstreamAuthHeader());
