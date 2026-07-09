@@ -65,6 +65,31 @@ describe('openaiToAnthropicRequest', () => {
     expect(req.tool_choice).toEqual({ type: 'any' });
   });
 
+  it('honors parallel_tool_calls:false even when tool_choice is absent', () => {
+    const { req } = openaiToAnthropicRequest({
+      model: 'm',
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [{ type: 'function', function: { name: 'read', description: 'read file', parameters: { type: 'object', properties: {} } } }],
+      parallel_tool_calls: false,
+    });
+    expect(req.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true });
+  });
+
+  it('substitutes a placeholder for empty tool_result content', () => {
+    const { req } = openaiToAnthropicRequest({
+      model: 'm', messages: [
+        { role: 'user', content: 'run' },
+        { role: 'assistant', content: '', tool_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'bash', arguments: '{}' } },
+        ] },
+        { role: 'tool', tool_call_id: 'call_1', content: '' },
+      ],
+    });
+    const user = req.messages[2];
+    expect(user.role).toBe('user');
+    expect(user.content[0]).toEqual({ type: 'tool_result', tool_use_id: 'call_1', content: '(empty result)' });
+  });
+
   it('maps stop and passes temperature/top_p; sets stream', () => {
     const { req } = openaiToAnthropicRequest({
       model: 'm', stream: true, temperature: 0.3, top_p: 0.9, stop: ['STOP'],

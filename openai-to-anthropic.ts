@@ -82,7 +82,8 @@ export function openaiToAnthropicRequest(json: any): { req: any; toolNameMap: Ma
         if (m.role === 'system') continue;
 
         if (m.role === 'tool') {
-            const block = { type: 'tool_result', tool_use_id: sanitizeId(m.tool_call_id), content: toContentString(m.content) };
+            const resultText = toContentString(m.content);
+            const block = { type: 'tool_result', tool_use_id: sanitizeId(m.tool_call_id), content: resultText.trim() ? resultText : '(empty result)' };
             const last = anthropicMessages[anthropicMessages.length - 1];
             if (last && last.role === 'user') last.content.push(block);
             else anthropicMessages.push({ role: 'user', content: [block] });
@@ -143,6 +144,11 @@ export function openaiToAnthropicRequest(json: any): { req: any; toolNameMap: Ma
         else if (tc === 'required' || tc === 'any') req.tool_choice = { type: 'any' };
         else if (tc && tc.type === 'function' && tc.function) req.tool_choice = { type: 'tool', name: sanitizeName(tc.function.name) };
         if (req.tool_choice && json.parallel_tool_calls === false) req.tool_choice.disable_parallel_tool_use = true;
+    }
+
+    // parallel_tool_calls:false must be honored even when tool_choice is absent.
+    if (json.parallel_tool_calls === false && req.tool_choice === undefined) {
+        req.tool_choice = { type: 'auto', disable_parallel_tool_use: true };
     }
 
     return { req, toolNameMap };
