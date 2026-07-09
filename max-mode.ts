@@ -20,11 +20,24 @@ interface ModelLimits {
 
 const modelLimitsCache = new Map<string, ModelLimits>();
 
-// Fallback defaults — only used when upstream /v1/models doesn't return capabilities.limits.
+// Exact-id overrides — Anthropic's current (2026) generation gives 1M context / 128K
+// output to Opus 4.8, Sonnet 5, and Fable/Mythos 5 by default (no beta header, standard
+// pricing). Haiku 4.5 remains at the legacy 200K/64K. Checked before the prefix fallback
+// below so these precise ids never fall through to the generic 'claude' bucket.
+const EXACT_MODEL_LIMITS: Record<string, ModelLimits> = {
+    'claude-opus-4-8': { maxInputTokens: 1_000_000, maxOutputTokens: 128_000 },
+    'claude-sonnet-5': { maxInputTokens: 1_000_000, maxOutputTokens: 128_000 },
+    'claude-fable-5': { maxInputTokens: 1_000_000, maxOutputTokens: 128_000 },
+    'claude-mythos-5': { maxInputTokens: 1_000_000, maxOutputTokens: 128_000 },
+    'claude-haiku-4-5-20251001': { maxInputTokens: 200_000, maxOutputTokens: 64_000 },
+};
+
+// Fallback defaults — only used when upstream /v1/models doesn't return capabilities.limits
+// AND the model id isn't one of the exact ids above (e.g. a future/unlisted Claude variant).
 // Real limits are fetched dynamically from the copilot-api at startup via fetchAndCacheModelLimits().
-// Output token values: Claude 64K (Sonnet 3.5/4 extended), GPT-4/5 16K, o1/o3 100K reasoning.
 const DEFAULT_LIMITS: Record<string, ModelLimits> = {
-    'claude': { maxInputTokens: 200000, maxOutputTokens: 64000 },
+    'claude-haiku': { maxInputTokens: 200000, maxOutputTokens: 64000 },
+    'claude': { maxInputTokens: 1_000_000, maxOutputTokens: 128_000 }, // current Claude generation defaults to 1M/128K
     'gpt-4': { maxInputTokens: 128000, maxOutputTokens: 16384 },
     'gpt-5': { maxInputTokens: 128000, maxOutputTokens: 16384 },
     'o1': { maxInputTokens: 200000, maxOutputTokens: 100000 },
@@ -34,6 +47,7 @@ const DEFAULT_LIMITS: Record<string, ModelLimits> = {
 
 function getDefaultLimits(model: string): ModelLimits {
     const lower = model.toLowerCase();
+    if (EXACT_MODEL_LIMITS[lower]) return EXACT_MODEL_LIMITS[lower];
     for (const [prefix, limits] of Object.entries(DEFAULT_LIMITS)) {
         if (prefix !== 'default' && lower.includes(prefix)) return limits;
     }
