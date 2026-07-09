@@ -44,3 +44,63 @@ describe('anthropicSyncToOpenAI', () => {
     expect(mapStopReason('stop_sequence')).toBe('stop');
   });
 });
+
+import { anthropicStreamToOpenAI } from './anthropic-to-openai';
+
+function sse(events: any[]): Response {
+  const enc = new TextEncoder();
+  const body = new ReadableStream({
+    start(c) {
+      for (const e of events) c.enqueue(enc.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+      c.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+}
+
+async function collect(resp: Response): Promise<any[]> {
+  const text = await resp.text();
+  return text.split('\n').filter(l => l.startsWith('data: ')).map(l => l.slice(6).trim())
+    .filter(s => s && s !== '[DONE]').map(s => JSON.parse(s));
+}
+
+describe('anthropicStreamToOpenAI', () => {
+  it('streams text deltas then finish + [DONE]', async () => {
+    const upstream = sse([
+      { type: 'message_start', message: { usage: { input_tokens: 7, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hel' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'lo' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
+      { type: 'message_stop' },
+    ]);
+    const raw = await anthropicStreamToOpenAI(upstream, 'm', 'id', CORS).text();
+    expect(raw).toContain('data: [DONE]');
+    const chunks = await collect(new Response(raw));
+    expect(chunks[0].choices[0].delta.role).toBe('assistant');
+    const textOut = chunks.map(c => c.choices[0]?.delta?.content || '').join('');
+    expect(textOut).toBe('Hello');
+    const finish = chunks.find(c => c.choices[0]?.finish_reason);
+    expect(finish.choices[0].finish_reason).toBe('stop');
+  });
+
+  it('streams a tool call: id+name once, then argument fragments', async () => {
+    const upstream = sse([
+      { type: 'message_start', message: { usage: { input_tokens: 3, output_tokens: 0 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_9', name: 'grep' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"q":' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '"x"}' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } },
+      { type: 'message_stop' },
+    ]);
+    const chunks = await collect(anthropicStreamToOpenAI(upstream, 'm', 'id', CORS));
+    const open = chunks.find(c => c.choices[0]?.delta?.tool_calls?.[0]?.id);
+    expect(open.choices[0].delta.tool_calls[0]).toMatchObject({ index: 0, id: 'toolu_9', function: { name: 'grep', arguments: '' } });
+    const args = chunks.flatMap(c => c.choices[0]?.delta?.tool_calls?.map((t: any) => t.function?.arguments).filter(Boolean) || []).join('');
+    expect(args).toBe('{"q":"x"}');
+    const finish = chunks.find(c => c.choices[0]?.finish_reason);
+    expect(finish.choices[0].finish_reason).toBe('tool_calls');
+  });
+});
