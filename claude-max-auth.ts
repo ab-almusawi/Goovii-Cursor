@@ -49,7 +49,13 @@ function writeCredentialsAtomic(creds: CredentialsFile): void {
     renameSync(tmp, path);
 }
 
-async function refreshAccessToken(refreshToken: string): Promise<{ access_token: string; refresh_token?: string; expires_in: number }> {
+interface RefreshResponse {
+    access_token: string;
+    refresh_token?: string;
+    expires_in: number;
+}
+
+async function refreshAccessToken(refreshToken: string): Promise<RefreshResponse> {
     const resp = await fetch(TOKEN_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -59,16 +65,37 @@ async function refreshAccessToken(refreshToken: string): Promise<{ access_token:
         const text = await resp.text();
         throw new Error(`Token refresh failed (${resp.status}). Run \`claude\` to re-login. Detail: ${text.slice(0, 200)}`);
     }
-    return await resp.json() as any;
+    // Validate BEFORE the caller persists anything. A malformed 200 (e.g. missing
+    // access_token) would otherwise set accessToken = undefined, and JSON.stringify
+    // drops undefined keys — silently erasing the token from disk.
+    const json = await resp.json() as { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+    if (typeof json.access_token !== 'string') {
+        throw new Error('Refresh response malformed (missing access_token). Run `claude` to re-login.');
+    }
+    if (typeof json.expires_in !== 'number') {
+        throw new Error('Refresh response malformed (missing expires_in). Run `claude` to re-login.');
+    }
+    if (json.refresh_token !== undefined && typeof json.refresh_token !== 'string') {
+        throw new Error('Refresh response malformed (invalid refresh_token). Run `claude` to re-login.');
+    }
+    return { access_token: json.access_token, refresh_token: json.refresh_token, expires_in: json.expires_in };
 }
 
-function persistRefreshed(creds: CredentialsFile, r: { access_token: string; refresh_token?: string; expires_in: number }): string {
-    const o = creds.claudeAiOauth!;
-    o.accessToken = r.access_token;
-    if (r.refresh_token) o.refreshToken = r.refresh_token; // rotates
-    o.expiresAt = Date.now() + r.expires_in * 1000;         // seconds -> ms
-    writeCredentialsAtomic(creds);
-    return o.accessToken;
+function persistRefreshed(creds: CredentialsFile, r: RefreshResponse): string {
+    // Build a new object rather than mutating in place (immutability rule).
+    // The spreads preserve every other top-level key and every other claudeAiOauth sub-key.
+    const existing = creds.claudeAiOauth!;
+    const updated: CredentialsFile = {
+        ...creds,
+        claudeAiOauth: {
+            ...existing,
+            accessToken: r.access_token,
+            refreshToken: r.refresh_token ?? existing.refreshToken, // rotates
+            expiresAt: Date.now() + r.expires_in * 1000,            // seconds -> ms
+        },
+    };
+    writeCredentialsAtomic(updated);
+    return updated.claudeAiOauth!.accessToken;
 }
 
 export async function getClaudeMaxToken(): Promise<string> {

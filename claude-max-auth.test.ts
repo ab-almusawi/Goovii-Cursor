@@ -65,4 +65,60 @@ describe('claude-max-auth', () => {
     expect(headers['anthropic-version']).toBe('2023-06-01');
     expect('x-api-key' in headers).toBe(false);
   });
+
+  it('throws a clear error when the credentials file is missing', async () => {
+    const { getClaudeMaxToken } = await import('./claude-max-auth?t=4');
+    // No writeCred() — the temp file does not exist.
+    let called = false;
+    globalThis.fetch = (async () => { called = true; return new Response('{}'); }) as any;
+    await expect(getClaudeMaxToken()).rejects.toThrow(/credentials not found/i);
+    expect(called).toBe(false); // never even attempted a refresh
+  });
+
+  it('throws and does NOT corrupt the file when refresh 200 is missing access_token', async () => {
+    const { getClaudeMaxToken } = await import('./claude-max-auth?t=5');
+    writeCred({ claudeAiOauth: { accessToken: 'orig', refreshToken: 'orig-ref', expiresAt: Date.now() + 60 * 1000 }, other: 'keep' });
+    globalThis.fetch = (async () => {
+      // Malformed 200: expires_in present but access_token missing.
+      return new Response(JSON.stringify({ expires_in: 3600 }), { status: 200 });
+    }) as any;
+
+    await expect(getClaudeMaxToken()).rejects.toThrow(/malformed.*access_token/i);
+
+    // Proves no silent corruption: on-disk token still the ORIGINAL, nothing overwritten.
+    const saved = JSON.parse(readFileSync(credPath, 'utf-8'));
+    expect(saved.claudeAiOauth.accessToken).toBe('orig');
+    expect(saved.claudeAiOauth.refreshToken).toBe('orig-ref');
+    expect(saved.other).toBe('keep');
+  });
+
+  it('throws when the refresh endpoint returns a non-2xx and leaves the file unchanged', async () => {
+    const { getClaudeMaxToken } = await import('./claude-max-auth?t=6');
+    const original = { claudeAiOauth: { accessToken: 'orig', refreshToken: 'orig-ref', expiresAt: Date.now() + 60 * 1000 }, other: 'keep' };
+    writeCred(original);
+    globalThis.fetch = (async () => {
+      return new Response('bad request', { status: 400 });
+    }) as any;
+
+    await expect(getClaudeMaxToken()).rejects.toThrow(/Token refresh failed \(400\)/);
+
+    const saved = JSON.parse(readFileSync(credPath, 'utf-8'));
+    expect(saved).toEqual(original); // byte-for-byte identical, no partial write
+  });
+
+  it('getClaudeMaxCredentialInfo returns {} when missing, and fields when present', async () => {
+    const { getClaudeMaxCredentialInfo } = await import('./claude-max-auth?t=7');
+
+    // Missing file -> {}
+    expect(getClaudeMaxCredentialInfo()).toEqual({});
+
+    // Present -> exposes subscriptionType / expiresAt (never token values)
+    const expiresAt = Date.now() + 60 * 60 * 1000;
+    writeCred({ claudeAiOauth: { accessToken: 'tok', refreshToken: 'ref', expiresAt, subscriptionType: 'max', scopes: ['user:inference'] } });
+    const info = getClaudeMaxCredentialInfo();
+    expect(info.subscriptionType).toBe('max');
+    expect(info.expiresAt).toBe(expiresAt);
+    expect(info.scopes).toEqual(['user:inference']);
+    expect('accessToken' in info).toBe(false); // no token leakage in info surface
+  });
 });
