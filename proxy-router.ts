@@ -8,6 +8,8 @@ import { getUpstreamAuthHeader, getUpstreamApiKeys, createUpstreamApiKey, delete
 import { compactIfNeeded, isMaxMode } from './max-mode';
 import { needsResponsesAPI } from './model-routing';
 import { getTunnelState, startTunnel, stopTunnel, subscribeTunnel, type TunnelProvider } from './tunnel';
+import { isClaudeMaxMode, isClaudeModel, CLAUDE_MAX_CATALOG } from './claude-max-mode';
+import { handleClaudeMaxRequest } from './claude-max-bridge';
 
 // ── Console capture for SSE streaming ─────────────────────────────────────────
 interface ConsoleLine {
@@ -317,6 +319,35 @@ Bun.serve({
 
         const isClaude = targetModel.toLowerCase().includes('claude');
 
+        if (isClaudeMaxMode()) {
+            if (!isClaudeModel(targetModel)) {
+                return new Response(
+                    JSON.stringify({ error: { message: `Only Claude models are available in Claude-Max mode. Use a cus-claude-* model. Got: ${targetModel}`, type: 'proxy_error' } }),
+                    { status: 400, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
+                );
+            }
+            normalizeRequest(json, true); // guarantee OpenAI shape before converting back to Anthropic
+            logTransformedRequest(json);
+            const chatId = `chatcmpl-cmax-${++responseCounter}`;
+            try {
+                const bridgeResult = await handleClaudeMaxRequest(json, chatId);
+                addRequestLog({
+                    id: getNextRequestId(), timestamp: startTime, model: targetModel,
+                    promptTokens: bridgeResult.usage.promptTokens,
+                    completionTokens: bridgeResult.usage.completionTokens,
+                    totalTokens: bridgeResult.usage.totalTokens,
+                    status: bridgeResult.response.status, duration: Date.now() - startTime, stream: !!json.stream,
+                });
+                return bridgeResult.response;
+            } catch (e: any) {
+                console.error(`❌ Claude-Max bridge failed for ${targetModel}:`, e?.message || e);
+                return new Response(
+                    JSON.stringify({ error: { message: `Claude-Max bridge failed: ${e?.message || 'Unknown error'}`, type: 'proxy_error' } }),
+                    { status: 502, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }
+                );
+            }
+        }
+
         normalizeRequest(json, isClaude);
 
         logTransformedRequest(json);
@@ -427,6 +458,10 @@ Bun.serve({
       }
 
       if (req.method === "GET" && url.pathname.includes("/models")) {
+        if (isClaudeMaxMode()) {
+            const data = { object: 'list', data: CLAUDE_MAX_CATALOG.map(m => ({ id: PREFIX + m.id, object: 'model', display_name: PREFIX + m.display_name, owned_by: 'anthropic' })) };
+            return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+        }
         const headers = new Headers(req.headers);
         headers.set("host", targetUrl.host);
         headers.set("authorization", getUpstreamAuthHeader());
