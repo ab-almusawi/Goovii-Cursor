@@ -59,6 +59,12 @@ async function main() {
     if (isClaudeMaxMode()) {
         console.log(`${CYAN}🧠 Claude-Max mode — routing Claude models to your Anthropic Max subscription (copilot-api NOT started).${RESET}`);
         console.log(`${YELLOW}   Requests use your Claude Code OAuth token and share your Max rate-limit pool.${RESET}`);
+        const proxyAlreadyRunning = await isPortInUse(PROXY_PORT);
+        if (proxyAlreadyRunning) {
+            console.log(`${GREEN}✅ proxy-router already running on port ${PROXY_PORT}${RESET}`);
+            console.log(`\n${CYAN}🎉 Claude-Max proxy is up! Configure Cursor: http://localhost:${PROXY_PORT}/v1${RESET}`);
+            return;
+        }
         console.log(`${YELLOW}⏳ Starting proxy-router on port ${PROXY_PORT}...${RESET}`);
         await import('./proxy-router');
         console.log(`\n${CYAN}🎉 Proxy running!${RESET}`);
