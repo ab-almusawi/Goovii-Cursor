@@ -120,7 +120,7 @@ export function getClaudeMaxAuthHeaders(token: string): Record<string, string> {
         'anthropic-version': '2023-06-01',
         'anthropic-beta': ANTHROPIC_BETA,
         'x-app': 'cli',
-        'user-agent': 'claude-cli/1.0.0 (external, copilot-for-cursor)',
+        'user-agent': 'claude-cli/1.0.0 (external, goovii-cursor)',
         'content-type': 'application/json',
     };
 }

@@ -1,9 +1,9 @@
 {
-  "name": "copilot-for-cursor",
+  "name": "goovii-cursor",
   "version": "2.1.1",
   "description": "Proxy that bridges GitHub Copilot API to Cursor IDE — translates Anthropic format, bridges Responses API for GPT 5.x, and more",
   "bin": {
-    "copilot-for-cursor": "bin/cli.js"
+    "goovii-cursor": "bin/cli.js"
   },
   "files": [
     "bin/",
@@ -27,7 +27,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/CharlesYWL/copilot-for-cursor.git"
+    "url": "git+https://github.com/ab-almusawi/Goovii-Cursor.git"
   },
   "engines": {
     "node": ">=18",
