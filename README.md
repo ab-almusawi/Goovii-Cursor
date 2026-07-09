@@ -38,6 +38,32 @@ bun run start.ts --max
 
 > **🛡️ Always-on safety net:** Even without `--max`, the proxy now auto-compacts at **95%** of the model's input limit and falls back to hard truncation of the oldest messages if summarization fails. This prevents Cursor from ever hitting upstream `context_length_exceeded` errors. Use `--max` if you want proactive (80%) compaction for smoother long sessions.
 
+### 🧠 Claude-Max mode (use your Anthropic Max subscription)
+
+```bash
+bun run start.ts --claude-max
+```
+
+Instead of routing through `copilot-api`, this mode sends Claude models straight to Anthropic's `/v1/messages` using the Max-subscription OAuth token from Claude Code's `~/.claude/.credentials.json`. You need to be logged into Claude Code (`claude` CLI) with a Max or Pro plan for this to work. `copilot-api` is **not** started in this mode — only the proxy runs.
+
+**One-click launcher:** Double-click `launch-claude-max.bat` in the repo root. It starts the proxy with `--claude-max`, spins up an HTTP/2 Cloudflare tunnel, and copies the Cursor Base URL straight to your clipboard.
+
+**Working models:**
+
+| Cursor Model Name | Actual Model | Status |
+|---|---|---|
+| `cus-claude-opus-4-8` | Claude Opus 4.8 | ✅ |
+| `cus-claude-sonnet-5` | Claude Sonnet 5 | ✅ |
+| `cus-claude-fable-5` | Claude Fable 5 | ✅ |
+| `cus-claude-haiku-4-5-20251001` | Claude Haiku 4.5 | ❌ Not available on the OAuth path (returns a clear error) |
+
+**Cursor config:**
+*   **Base URL:** `https://<tunnel>/v1`
+*   **API Key:** `dummy`
+*   **Model Name:** `cus-claude-opus-4-8`
+
+> ⚠️ **Warning:** This uses your subscription OAuth token outside Anthropic's official apps (it impersonates Claude Code) and shares your Max rate-limit pool with your `claude` CLI usage. This is against Anthropic's Consumer Terms — use at your own risk.
+
 ### Then start an HTTPS tunnel
 
 Cursor requires HTTPS. You have two options:
