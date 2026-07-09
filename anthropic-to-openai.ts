@@ -97,7 +97,7 @@ export function anthropicStreamToOpenAI(response: Response, model: string, chatI
                 if (event.usage?.output_tokens) completionTokens = event.usage.output_tokens;
                 break;
             case 'error':
-                controller.enqueue(encoder.encode(chunk({ content: `\n[upstream error: ${event.error?.message || 'unknown'}]` }, 'stop')));
+                controller.enqueue(encoder.encode(chunk(withRole({ content: `\n[upstream error: ${event.error?.message || 'unknown'}]` }))));
                 break;
         }
     }
@@ -120,7 +120,7 @@ export function anthropicStreamToOpenAI(response: Response, model: string, chatI
                     const { done, value } = await reader.read();
                     if (done) {
                         if (buffer.trim()) processLines(buffer.split('\n'), controller);
-                        controller.enqueue(encoder.encode(chunk({}, finishReason)));
+                        controller.enqueue(encoder.encode(chunk(withRole({}), finishReason)));
                         const usageChunk = { id: chatId, object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens } };
                         controller.enqueue(encoder.encode(`data: ${JSON.stringify(usageChunk)}\n\n`));
                         controller.enqueue(encoder.encode('data: [DONE]\n\n'));
