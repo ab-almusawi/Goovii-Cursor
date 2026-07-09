@@ -9,11 +9,15 @@ import { existsSync } from 'fs';
 import { getUpstreamAuthHeader } from './upstream-auth';
 import { enableMaxMode, isMaxMode, fetchAndCacheModelLimits } from './max-mode';
 import { stopTunnel } from './tunnel';
+import { enableClaudeMaxMode, isClaudeMaxMode } from './claude-max-mode';
 
 // ── Parse CLI flags ──────────────────────────────────────────────────────────
 const args = process.argv.slice(2);
 if (args.includes('--max')) {
     enableMaxMode();
+}
+if (args.includes('--claude-max')) {
+    enableClaudeMaxMode();
 }
 
 const COPILOT_API_PORT = 4141;
@@ -51,6 +55,20 @@ async function waitForPort(port: number, timeoutMs = 30000): Promise<boolean> {
 
 async function main() {
     console.log(`${CYAN}🚀 Starting Copilot Proxy Stack...${RESET}\n`);
+
+    if (isClaudeMaxMode()) {
+        console.log(`${CYAN}🧠 Claude-Max mode — routing Claude models to your Anthropic Max subscription (copilot-api NOT started).${RESET}`);
+        console.log(`${YELLOW}   Requests use your Claude Code OAuth token and share your Max rate-limit pool.${RESET}`);
+        console.log(`${YELLOW}⏳ Starting proxy-router on port ${PROXY_PORT}...${RESET}`);
+        await import('./proxy-router');
+        console.log(`\n${CYAN}🎉 Proxy running!${RESET}`);
+        console.log(`${CYAN}   proxy-router:  http://localhost:${PROXY_PORT}${RESET}`);
+        console.log(`${CYAN}   dashboard:     http://localhost:${PROXY_PORT}/${RESET}`);
+        console.log(`${CYAN}   Cursor config: http://localhost:${PROXY_PORT}/v1${RESET}`);
+        process.on('SIGINT', async () => { try { await stopTunnel(); } catch {} process.exit(0); });
+        process.on('SIGTERM', async () => { try { await stopTunnel(); } catch {} process.exit(0); });
+        return;
+    }
 
     // 1. Check if copilot-api is already running
     const copilotAlreadyRunning = await isPortInUse(COPILOT_API_PORT);
