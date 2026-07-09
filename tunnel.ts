@@ -142,7 +142,7 @@ const streamLines = async (
 
 const startCloudflared = async (): Promise<void> => {
     const bin = await ensureCloudflaredBinary();
-    const proc = spawn([bin, 'tunnel', '--url', `http://localhost:${PROXY_PORT}`, '--no-autoupdate'], {
+    const proc = spawn([bin, 'tunnel', '--url', `http://127.0.0.1:${PROXY_PORT}`, '--protocol', 'http2', '--no-autoupdate'], {
         stdout: 'pipe',
         stderr: 'pipe',
     });
