@@ -397,6 +397,11 @@ tr:hover td { background: var(--bg-hover); }
     font-size: 13px;
 }
 .num { font-variant-numeric: tabular-nums; }
+.muted {
+    color: var(--text-dim);
+    font-size: 12px;
+    margin-top: 8px;
+}
 
 /* ── Persistence bar ─────────────────────────────── */
 .persistence-bar {
@@ -527,6 +532,7 @@ input[type="text"]:focus, input[type="password"]:focus, select:focus {
                     <div class="card-value mono" id="endpoint-url">http://localhost:4142/v1</div>
                     <button class="copy-btn" onclick="copyText('http://localhost:4142/v1',this)">Copy</button>
                 </div>
+                <div id="mode-banner" class="muted"></div>
             </div>
             <div class="card">
                 <div class="card-label">API Key (copilot-api)</div>
@@ -844,6 +850,10 @@ async function fetchModels() {
         const data = await res.json();
         const models = (data.data || []).sort((a, b) => a.id.localeCompare(b.id));
         const prefix = 'cus-';
+
+        const isClaudeMax = models.some(m => m.owned_by === 'anthropic');
+        const banner = document.getElementById('mode-banner');
+        if (banner) banner.textContent = isClaudeMax ? '🧠 Claude-Max mode (Anthropic Max subscription)' : '';
 
         document.getElementById('model-count').textContent = models.length + ' models';
         document.getElementById('models-loading').style.display = 'none';
